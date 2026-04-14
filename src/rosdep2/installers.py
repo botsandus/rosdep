@@ -580,22 +580,40 @@ class RosdepInstaller(object):
                 failures.append((installer_key, 'command [%s] failed' % (' '.join(command))))
             return result
 
-        # run each install command set and collect errors
-        failures = []
-        for sub_command in command:
-            if isinstance(sub_command[0], list):  # list of alternatives
-                alt_failures = []
-                for alt_command in sub_command:
-                    result = run_command(alt_command, installer_key, alt_failures, verbose)
-                    if result == 0:  # one successsfull command is sufficient
-                        alt_failures = []  # clear failuers from other alternatives
-                        break
-                failures.extend(alt_failures)
-            else:
-                result = run_command(sub_command, installer_key, failures, verbose)
-            if result != 0:
-                if not continue_on_error:
-                    raise InstallFailed(failures=failures)
+        def execute_commands(commands, cont_on_error):
+            failures = []
+            for sub_command in commands:
+                if isinstance(sub_command[0], list):  # list of alternatives
+                    alt_failures = []
+                    for alt_command in sub_command:
+                        result = run_command(alt_command, installer_key, alt_failures, verbose)
+                        if result == 0:  # one successful command is sufficient
+                            alt_failures = []  # clear failures from other alternatives
+                            break
+                    failures.extend(alt_failures)
+                else:
+                    result = run_command(sub_command, installer_key, failures, verbose)
+                if result != 0:
+                    if not cont_on_error:
+                        raise InstallFailed(failures=failures)
+            return failures
+
+        # If installer supports batch-with-fallback (e.g. apt), try batch
+        # first. If the batch command fails, fall back to per-package
+        # installation to preserve best-effort behavior.
+        has_fallback = hasattr(installer, 'get_install_command_per_package')
+
+        if has_fallback:
+            try:
+                failures = execute_commands(command, cont_on_error=False)
+            except InstallFailed:
+                if verbose:
+                    print('#Batch install failed, falling back to per-package installation')
+                fallback_command = installer.get_install_command_per_package(
+                    resolved, interactive=interactive, reinstall=reinstall, quiet=quiet)
+                failures = execute_commands(fallback_command, cont_on_error=continue_on_error)
+        else:
+            failures = execute_commands(command, cont_on_error=continue_on_error)
 
         # test installation of each
         for r in resolved:

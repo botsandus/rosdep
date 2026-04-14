@@ -301,14 +301,40 @@ class AptInstaller(PackageManagerInstaller):
         else:
             return pkg_command(package_or_list)
 
-    def get_install_command(self, resolved, interactive=True, reinstall=False, quiet=False):
-        packages = self.get_packages_to_install(resolved, reinstall=reinstall)
-        if not packages:
-            return []
+    def _build_base_cmd(self, interactive, quiet):
         base_cmd = ['apt-get', 'install']
         if not interactive:
             base_cmd.append('-y')
         if quiet:
             base_cmd.append('-qq')
+        return base_cmd
 
+    def get_install_command(self, resolved, interactive=True, reinstall=False, quiet=False):
+        packages = self.get_packages_to_install(resolved, reinstall=reinstall)
+        if not packages:
+            return []
+        base_cmd = self._build_base_cmd(interactive, quiet)
+
+        # Separate simple packages from alternatives (virtual packages)
+        simple_packages = []
+        commands = []
+        for p in _iterate_packages(packages, reinstall):
+            if isinstance(p, list):
+                commands.append(self._get_install_commands_for_package(base_cmd, p))
+            else:
+                simple_packages.append(p)
+
+        # Batch all simple packages into a single command for faster installation
+        if simple_packages:
+            batch_cmd = self.elevate_priv(base_cmd + sorted(simple_packages))
+            commands.insert(0, batch_cmd)
+
+        return commands
+
+    def get_install_command_per_package(self, resolved, interactive=True, reinstall=False, quiet=False):
+        """Return per-package install commands for fallback when batch install fails."""
+        packages = self.get_packages_to_install(resolved, reinstall=reinstall)
+        if not packages:
+            return []
+        base_cmd = self._build_base_cmd(interactive, quiet)
         return [self._get_install_commands_for_package(base_cmd, p) for p in _iterate_packages(packages, reinstall)]

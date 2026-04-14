@@ -123,15 +123,19 @@ def test_AptInstaller():
         assert [] == installer.get_install_command(['fake'])
 
         mock_get_packages_to_install.return_value = ['a', 'b']
-        expected = [expected_prefix + ['apt-get', 'install', '-y', 'a'],
-                    expected_prefix + ['apt-get', 'install', '-y', 'b']]
+        expected = [expected_prefix + ['apt-get', 'install', '-y', 'a', 'b']]
         val = installer.get_install_command(['whatever'], interactive=False)
         print('VAL', val)
         assert val == expected, val
-        expected = [expected_prefix + ['apt-get', 'install', 'a'],
-                    expected_prefix + ['apt-get', 'install', 'b']]
+        expected = [expected_prefix + ['apt-get', 'install', 'a', 'b']]
         val = installer.get_install_command(['whatever'], interactive=True)
         assert val == expected, val
+
+        # Test per-package fallback commands
+        expected_per_pkg = [expected_prefix + ['apt-get', 'install', '-y', 'a'],
+                            expected_prefix + ['apt-get', 'install', '-y', 'b']]
+        val = installer.get_install_command_per_package(['whatever'], interactive=False)
+        assert val == expected_per_pkg, val
     try:
         if hasattr(os, 'geteuid'):
             with patch('rosdep2.installers.os.geteuid', return_value=1):
